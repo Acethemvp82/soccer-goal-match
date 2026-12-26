@@ -20,14 +20,18 @@ if getattr(_simulation, 'BUILD_ID', None) != '2026-11-09-simulator-2':
 import simulation_ui as _simulation_ui
 if getattr(_simulation_ui, 'BUILD_ID', None) != 'compact-board-1':
     importlib.reload(_simulation_ui)
+import analysis_tools as _analysis_tools
+if getattr(_analysis_tools, 'MAINTENANCE_BUILD', None) != 'maintenance-2026-12-26':
+    importlib.reload(_analysis_tools)
+    from analysis_tools import grade_snapshot
 import extra_leagues as _extra_leagues
-if getattr(_extra_leagues, 'BUILD_ID', None) != '2026-11-09-simulator':
+if getattr(_extra_leagues, 'BUILD_ID', None) != 'maintenance-2026-12-26':
     importlib.reload(_extra_leagues)
 import rankings as _rankings
 if getattr(_rankings, 'BUILD_ID', None) != 'compact-board-1':
     importlib.reload(_rankings)
 import league_board as _league_board
-if getattr(_league_board, 'BUILD_ID', None) != 'top-five-per-team-1':
+if getattr(_league_board, 'BUILD_ID', None) != 'maintenance-2026-12-26':
     importlib.reload(_league_board)
     _league_board.load_schedule.clear()
     _league_board.load_context.clear()
@@ -37,11 +41,12 @@ from model import parse_time, rank_slate
 from match_observations import priced_record_issue
 import daily_fixtures as _daily_fixtures
 import daily_fixtures_ui as _daily_fixtures_ui
-if getattr(_daily_fixtures_ui, 'BUILD_ID', None) != 'fanduel-ny-shortlist-1':
+if getattr(_daily_fixtures_ui, 'BUILD_ID', None) != 'maintenance-2026-12-26':
     importlib.reload(_daily_fixtures)
     importlib.reload(_daily_fixtures_ui)
     _daily_fixtures_ui.load_daily.clear()
 from daily_fixtures_ui import render_daily_fixtures
+from maintenance import lineup_note, render_rank_comparison
 
 ET = ZoneInfo('America/New_York')
 ROOT = Path(__file__).resolve().parent
@@ -213,6 +218,7 @@ def show_evaluation(board, players):
                 with st.spinner('Loading actual match outcomes…'):
                     histories, failures = load_histories(ids, loader=load_player_history)
                 graded = grade_snapshot(imported, histories, board['_fixtures'])
+                render_rank_comparison(graded)
                 st.dataframe(graded, hide_index=True, use_container_width=True)
                 settled = graded[graded['Scored'].notna()]
                 if len(settled):
@@ -335,6 +341,9 @@ def dashboard():
         calculation_time = datetime.now(timezone.utc)
         slate = [r for r in slate if parse_time(r['kickoff']) > calculation_time]
         slate = enrich_rows(slate, players, histories, lineup_data['mapping'], calculation_time, stale=bool(warning))
+        for row in slate:
+            row['lineupNote']=lineup_note(row,calculation_time,
+                bool(lineup_data['failures']), bool(lineup_data.get('matchedFixtures')))
         if failed:
             st.warning(f'Match history unavailable for {len(failed)} players; their upgraded estimates are withheld.')
         if lineup_data['failures']:

@@ -1,5 +1,6 @@
 """Pregame enrichment, odds arithmetic and evaluation without outcome leakage."""
 from __future__ import annotations
+MAINTENANCE_BUILD = 'maintenance-2026-12-26'
 import math
 import random
 import re
@@ -264,4 +265,8 @@ def grade_snapshot(frame, histories, fixtures):
             elif status == 'DNP — excluded':
                 paper_return = 0
         output.append({'Player':record.get('name',str(player_id)),'Fixture':fixture_id,'Probability':probability,'Status':status,'Scored':scored,'Minutes':minutes,'Captured':capture.isoformat(),'Recorded American odds':offered,'Paper return / $1':paper_return})
-    return pd.DataFrame(output)
+    result=pd.DataFrame(output)
+    for field in ('goalThreat','goalMatch','overallRank','teamRank','topThreat','topAnytime','comparisonScope','league'):
+        if field in frame:
+            result[field]=frame[field].tolist()
+    return result

@@ -1,7 +1,8 @@
 """Today's fixtures stay visible across competitions and after kickoff."""
-BUILD_ID = 'fanduel-ny-shortlist-1'
+BUILD_ID = 'maintenance-2026-12-26'
 from datetime import datetime,timedelta
 import re
+from shortlist_store import decode_shortlist, encode_shortlist
 from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
@@ -100,6 +101,10 @@ def toggle_fanduel_match(day, fixture):
         marked.remove(fixture)
     else:
         marked.add(fixture)
+    try:
+        st.query_params['ny_shortlist']=encode_shortlist(shortlist,datetime.now(ET).date())
+    except ValueError:
+        st.session_state['shortlist_save_error']='Shortlist is too large to keep in the link. Remove some matches or download a backup.'
 
 
 def render_daily_fixtures():
@@ -114,11 +119,37 @@ def render_daily_fixtures():
     if packet['failures']:st.warning('Some fixture requests failed; the list may be incomplete. Refresh or check the competition directly.')
     games=[g for g in packet['games'] if not g.get('finished') and g.get('state')!='post']
     if not games:st.info('No live or upcoming matches returned for this date. Finished matches are hidden.');return
+    if 'shortlist_link_loaded' not in st.session_state:
+        try:
+            saved=st.query_params.get('ny_shortlist')
+            if saved:
+                st.session_state['fanduel_ny_shortlist']=decode_shortlist(saved,today)
+        except (ValueError,TypeError):
+            st.warning('Saved shortlist link could not be read. Restore a JSON backup or select matches again.')
+        st.session_state['shortlist_link_loaded']=True
+    with st.expander('Save / restore FanDuel NY shortlist'):
+        st.caption('Marked games are saved in this page’s link. Bookmark the updated link to reopen them later, or keep a backup below. A fresh base app link has no saved selections. Markets are manually confirmed and can change.')
+        try:
+            backup=encode_shortlist(st.session_state.get('fanduel_ny_shortlist',{}),today)
+            st.download_button('Download shortlist backup',backup,file_name='soccer-fanduel-ny-shortlist.json',mime='application/json')
+        except ValueError:
+            st.warning('Too many selections for a portable shortlist. Remove some matches.')
+        upload=st.file_uploader('Restore shortlist backup',type=['json'],key='ny_shortlist_restore')
+        if st.button('Restore saved matches',disabled=upload is None):
+            try:
+                restored=decode_shortlist(upload.getvalue().decode('utf-8'),today)
+                st.query_params['ny_shortlist']=encode_shortlist(restored,today)
+                st.session_state['fanduel_ny_shortlist']=restored
+                st.success('Shortlist restored. Old dates were excluded.')
+            except (ValueError,TypeError,UnicodeError):
+                st.warning('Unable to restore: use a valid soccer shortlist backup.')
+    if st.session_state.get('shortlist_save_error'):
+        st.warning(st.session_state['shortlist_save_error'])
     search=st.text_input('Find today’s team or competition',key='daily_fixture_search')
     day_key = chosen.isoformat()
     marked = st.session_state.get('fanduel_ny_shortlist', {}).get(day_key, set())
     shortlist_only = st.checkbox('FanDuel NY shortlist only', key='daily_fanduel_only',
-                                 help='Shows matches you marked in this session. Availability is not checked automatically.')
+                                 help='Shows matches you marked or restored from your saved link. Availability is not checked automatically.')
     if shortlist_only:
         games = [g for g in games if str(g['id']) in marked]
         if not games:

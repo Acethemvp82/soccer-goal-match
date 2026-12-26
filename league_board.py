@@ -1,5 +1,5 @@
 """Multi-competition browsing and an explicitly separate basic scorer model."""
-BUILD_ID = 'top-five-per-team-1'
+BUILD_ID = 'maintenance-2026-12-26'
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -15,6 +15,7 @@ from analysis_tools import evaluation_summary, grade_snapshot
 from match_observations import parse_match_observations, screen_player
 from hammer import annotate_hammers, RULE_LABELS, RULE_TEXT, RULE_VERSION
 from simulation_ui import render_simulator
+from maintenance import lineup_note, tracking_rows, render_rank_comparison
 
 ET=ZoneInfo('America/New_York')
 CORE={'ger.1':'German Bundesliga','ger.2':'German 2. Bundesliga','fra.1':'French Ligue 1','ita.1':'Italian Serie A','den.1':'Danish Superliga','aut.1':'Austrian Bundesliga','mex.1':'Mexican Liga MX'}
@@ -37,11 +38,13 @@ def load_roster(code,team,season):
     if not isinstance(d.get('athletes'),list) or int(d.get('season',{}).get('year',-1))!=season:raise ValueError('Current-season roster unavailable')
     return d
 
-def slate_data(code,date):
+def slate_data(code,date,fixture=None):
     today=datetime.now(ET).date().isoformat();schedule=load_schedule(code,today);now=datetime.now(timezone.utc)
     games=[g for g in schedule['games'] if not g['started'] and parse_time(g['kickoff_time'])>now and parse_time(g['kickoff_time']).astimezone(ET).date()==date]
     if not games:return [],schedule,None,[],{}
     context=load_context(code,today)
+    if fixture is not None:
+        games=[g for g in games if str(g['id'])==str(fixture)]
     ids={g[k] for g in games for k in ('team_h','team_a')};rosters={};failures=[]
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs={pool.submit(load_roster,code,team,schedule['season']):team for team in ids}
@@ -50,11 +53,16 @@ def slate_data(code,date):
             except Exception:failures.append(jobs[task])
     near=[g for g in games if timedelta(0)<parse_time(g['kickoff_time'])-now<=timedelta(minutes=90)]
     summaries={}
-    for g in near:
-        try:summaries[g['id']]=load_pregame_summary(code,g['id'])
-        except Exception:failures.append('lineup:'+str(g['id']))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs={pool.submit(load_pregame_summary,code,g['id']):g['id'] for g in near}
+        for task in as_completed(jobs):
+            try:summaries[jobs[task]]=task.result()
+            except Exception:failures.append('lineup:'+str(jobs[task]))
     lineups=current_lineups(near,summaries)
     rows=make_board(code,games,context,rosters,lineups,datetime.now(timezone.utc))
+    for row in rows:
+        row['lineupNote']=lineup_note(row,datetime.now(timezone.utc),
+            'lineup:'+str(row['fixture']) in failures, bool(summaries.get(row['fixture'])))
     return rows,schedule,context,failures,rosters
 
 def match_selector(fixtures, key, default_all=False):
@@ -87,7 +95,7 @@ def board_frame(rows, combined=False):
             'Goal Threat': r['goalThreat'],
             'Goal Match': r['goalMatch'],
             'Final Anytime': r['probability'] * 100 if r['probability'] is not None else None,
-            'Lineup': r['lineup'],
+            'Lineup': r['lineup'] if r['lineup'] != 'Unconfirmed' else r.get('lineupNote', 'Unconfirmed'),
         })
         records.append(record)
     return pd.DataFrame(records)
@@ -115,6 +123,7 @@ def render_rows(rows, style_board, show_odds, key, combined=False, fixture=None,
     if fixture is not None:
         rows = [r for r in rows if (row_key(r)[:2] if combined else r['fixture']) == fixture]
 
+    tracking = tracking_rows(rows, now)
     st.subheader('Anytime scorers')
     with st.expander('Player filters'):
         show_all = st.checkbox('Show all players', key=key+'show_all',
@@ -196,7 +205,7 @@ def render_rows(rows, style_board, show_odds, key, combined=False, fixture=None,
             rnk = lambda field: r.get(field) if r.get(field) is not None else '—'
             st.write(f"**{r['name']}** · {r['teamName']} vs {r['opponent']} · {r['position']} · **{rnk('minutes')} est. minutes**")
             st.write(f"League rank **{rnk('overallRank')}** · Change **{rnk('rankChange')}** · Team rank **{rnk('teamRank')}** · Position rank **{rnk('positionRank')}**")
-            st.caption('League ranks use Final Anytime before match and player filters. Changes are tracked in this browser session. Model: '+r.get('modelBasis', 'EPL xG-led')+'.')
+            st.caption('League ranks use Final Anytime before match and player filters. Ranks cover the loaded matches. Changes are tracked in this browser session. Model: '+r.get('modelBasis', 'EPL xG-led')+'.')
             recent = f"{rnk('recentStarts')}/{rnk('recentGames')}"
             inputs = [f"Goals: **{r['goals']}**", f"Sample minutes: **{int(r['seasonMinutes'])}**", f"Recent starts: **{recent}**"]
             if r.get('xg') is not None:
@@ -221,6 +230,10 @@ def render_rows(rows, style_board, show_odds, key, combined=False, fixture=None,
             if stamp:
                 st.caption('Source retrieved '+parse_time(stamp).astimezone(ET).strftime('%b %d · %I:%M %p ET')+'. Board refreshes every two minutes while open.')
 
+        st.download_button('Save full match comparison CSV',
+                           pd.DataFrame([dict(r, **(export_context or {})) for r in tracking]).to_csv(index=False).encode('utf-8-sig'),
+                           file_name='soccer-pregame-comparison.csv',mime='text/csv',key=key+'comparison_export')
+        st.caption('Comparison export includes all loaded players before player filters. Save before kickoff, then upload under results tracking after the match.')
         export = [dict(r, **(export_context or {})) for r in visible if r['probability'] is not None]
         export_frame = pd.DataFrame(export)
         if export_context:
@@ -285,7 +298,7 @@ def render_extra(code,style_board,show_odds):
         return
     try:
         with st.spinner('Loading competition histories, squads and published XIs…'):
-            rows,schedule,context,failures,_=slate_data(code,date) if upcoming else ([],schedule,None,[],{})
+            rows,schedule,context,failures,_=slate_data(code,date,fixture=fixture) if upcoming else ([],schedule,None,[],{})
     except Exception:
         st.warning('Scorer estimates could not be loaded for this league.')
         rows,context,failures=[],None,[]
@@ -338,6 +351,7 @@ def render_checks(code,context,scheduled_games):
                 imported=pd.read_csv(upload)
                 if 'league' not in imported or set(imported['league'])!={code}:raise ValueError('Upload an export for this selected competition only.')
                 graded=grade_snapshot(imported,context['histories'],list({g['id']:g for g in scheduled_games+context['games']}.values()))
+                render_rank_comparison(graded)
                 st.dataframe(graded,hide_index=True,use_container_width=True)
                 st.download_button('Download graded results',graded.to_csv(index=False).encode('utf-8-sig'),file_name='soccer-league-results.csv',mime='text/csv',key='extra_results_export')
                 st.caption('DNPs excluded; timestamps and manually entered prices are user-supplied. Download to preserve results. Session uploads are not permanent storage.')

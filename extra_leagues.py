@@ -1,5 +1,5 @@
 """Independent shots/goals model for six ESPN-covered European leagues."""
-BUILD_ID = '2026-11-09-simulator'
+BUILD_ID = 'maintenance-2026-12-26'
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
@@ -88,7 +88,13 @@ def fetch_schedule(code, date):
             except Exception:failures+=1
     leagues=[league for d in replies for league in d.get('leagues',[])]
     if not leagues:raise ValueError('No current schedule feed is available for this competition')
-    year=int(leagues[0].get('season',{}).get('year') or (now.year if now.month>=7 else now.year-1))
+    event_years={int(e['season']['year']) for d in replies for e in d.get('events',[])
+                 if e.get('season',{}).get('year') and parse_time(e['date']).date()==now.date()}
+    feed_years={int(l['season']['year']) for l in leagues if l.get('season',{}).get('year')}
+    years=event_years or feed_years
+    if len(years)!=1:
+        raise ValueError('Current season metadata is missing or inconsistent; refresh the competition feed.')
+    year=years.pop()
     events={e['id']:e for d in replies for e in d.get('events',[]) if e.get('id')}
     games=[]
     for event in events.values():

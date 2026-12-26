@@ -16,7 +16,7 @@ SCHEDULE=dict(games=[GAME],season=2026,scheduleFailures=0,asOf=NOW.isoformat())
 CONTEXT=dict(requestedMatches=1,failedMatches=[],missingEntries=0,scheduleErrors=0,usableMatches=1,games=[],histories={},players={})
 BOARD=dict(rows=ROWS,fixtures=[dict(id=10,home='HOM',away='AWY',kickoff=KICK)],asOf=NOW.isoformat(),_bootstrap={'elements':[],'teams':[{'id':1},{'id':2}]},_fixtures=[GAME])
 def table(app):return next(x.value for x in app.dataframe if 'Player' in x.value.columns)
-def extra_data(code,date):return rank_slate([dict(r,league=code,readiness='Inputs checked — basic unvalidated') for r in ROWS]),SCHEDULE,CONTEXT,[],{}
+def extra_data(code,date,fixture=None):return rank_slate([dict(r,league=code,readiness='Inputs checked — basic unvalidated') for r in ROWS]),SCHEDULE,CONTEXT,[],{}
 
 class HammerUI(unittest.TestCase):
     def test_epl_marker_filter_and_empty_filter_do_not_change_rank(self):
@@ -63,7 +63,7 @@ class HammerUI(unittest.TestCase):
                        team='SEC', limited=True, probability=.22, lineup='Unconfirmed', league='fra.1')
         fixtures = dict(SCHEDULE, games=[GAME, second])
 
-        def mock_data(code, date):
+        def mock_data(code, date, fixture=None):
             return rank_slate([dict(r, league=code) for r in ROWS] + [limited]), fixtures, CONTEXT, [], {}
 
         with patch('league_board.load_schedule', return_value=fixtures), patch('league_board.slate_data', side_effect=mock_data):
