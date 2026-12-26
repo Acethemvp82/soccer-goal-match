@@ -31,7 +31,7 @@ import rankings as _rankings
 if getattr(_rankings, 'BUILD_ID', None) != 'compact-board-1':
     importlib.reload(_rankings)
 import league_board as _league_board
-if getattr(_league_board, 'BUILD_ID', None) != 'maintenance-2026-12-26':
+if getattr(_league_board, 'BUILD_ID', None) != 'live-pregame-1':
     importlib.reload(_league_board)
     _league_board.load_schedule.clear()
     _league_board.load_context.clear()
@@ -41,7 +41,7 @@ from model import parse_time, rank_slate
 from match_observations import priced_record_issue
 import daily_fixtures as _daily_fixtures
 import daily_fixtures_ui as _daily_fixtures_ui
-if getattr(_daily_fixtures_ui, 'BUILD_ID', None) != 'maintenance-2026-12-26':
+if getattr(_daily_fixtures_ui, 'BUILD_ID', None) != 'live-pregame-1':
     importlib.reload(_daily_fixtures)
     importlib.reload(_daily_fixtures_ui)
     _daily_fixtures_ui.load_daily.clear()
@@ -293,7 +293,7 @@ def epl_daily_rows(date):
 def dashboard():
     view=st.radio('Board view',["Today's matches",'Single league','Combined daily board'],horizontal=True,key='board_view')
     if view=="Today's matches":
-        render_daily_fixtures()
+        render_daily_fixtures(style_board)
         return
     if view=='Combined daily board':
         render_combined(style_board,show_odds,epl_daily_rows)

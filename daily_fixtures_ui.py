@@ -1,5 +1,5 @@
 """Today's fixtures stay visible across competitions and after kickoff."""
-BUILD_ID = 'maintenance-2026-12-26'
+BUILD_ID = 'live-pregame-1'
 from datetime import datetime,timedelta
 import re
 from shortlist_store import decode_shortlist, encode_shortlist
@@ -107,7 +107,7 @@ def toggle_fanduel_match(day, fixture):
         st.session_state['shortlist_save_error']='Shortlist is too large to keep in the link. Remove some matches or download a backup.'
 
 
-def render_daily_fixtures():
+def render_daily_fixtures(style_board=None):
     st.subheader("Today's matches across competitions")
     now=datetime.now(ET)
     today=now.date()
@@ -188,9 +188,16 @@ def render_daily_fixtures():
         st.button('Remove from FanDuel NY shortlist' if selected in marked else 'Mark Anytime Goalscorer available',
                   key='daily_fanduel_mark', on_click=toggle_fanduel_match, args=(day_key, selected),
                   help='Mark only after you see the Anytime Goalscorer market in your FanDuel NY app. Moneyline alone does not count.')
-    st.button('View scorer board', key='daily_scorer_shortcut', disabled=not pregame,
-              on_click=open_scorer_board, args=(game,chosen),
-              help='Open this exact upcoming match. Player forecasts depend on competition coverage.')
+    if pregame:
+        st.button('View scorer board', key='daily_scorer_shortcut',
+                  on_click=open_scorer_board, args=(game,chosen),
+                  help='Open this exact upcoming match. Player forecasts depend on competition coverage.')
+    else:
+        if st.button('View pregame projections',key='daily_live_projections'):
+            st.session_state['live_projection_match']=selected
+        if st.session_state.get('live_projection_match')==selected:
+            from pregame_archive import render_saved_board
+            render_saved_board(game,style_board)
     if st.session_state.get('scorer_shortcut_error'):
         st.info(st.session_state['scorer_shortcut_error'])
     if not st.checkbox('Load selected match details',key='daily_load_detail'):return

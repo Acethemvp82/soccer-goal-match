@@ -1,5 +1,5 @@
 """Multi-competition browsing and an explicitly separate basic scorer model."""
-BUILD_ID = 'maintenance-2026-12-26'
+BUILD_ID = 'live-pregame-1'
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -16,6 +16,7 @@ from match_observations import parse_match_observations, screen_player
 from hammer import annotate_hammers, RULE_LABELS, RULE_TEXT, RULE_VERSION
 from simulation_ui import render_simulator
 from maintenance import lineup_note, tracking_rows, render_rank_comparison
+from pregame_archive import capture_boards, render_saved_board
 
 ET=ZoneInfo('America/New_York')
 CORE={'ger.1':'German Bundesliga','ger.2':'German 2. Bundesliga','fra.1':'French Ligue 1','ita.1':'Italian Serie A','den.1':'Danish Superliga','aut.1':'Austrian Bundesliga','mex.1':'Mexican Liga MX'}
@@ -120,6 +121,7 @@ def render_rows(rows, style_board, show_odds, key, combined=False, fixture=None,
     now = datetime.now(timezone.utc)
     rows = [dict(r, inputScreen=screen_player(r, now)) for r in rows if parse_time(r['kickoff']) > now]
     rows = annotate_hammers(prepare_rankings(rows), now)
+    capture_boards(st.session_state.setdefault('saved_pregame_boards',{}),rows,now)
     if fixture is not None:
         rows = [r for r in rows if (row_key(r)[:2] if combined else r['fixture']) == fixture]
 
@@ -230,6 +232,16 @@ def render_rows(rows, style_board, show_odds, key, combined=False, fixture=None,
             if stamp:
                 st.caption('Source retrieved '+parse_time(stamp).astimezone(ET).strftime('%b %d · %I:%M %p ET')+'. Board refreshes every two minutes while open.')
 
+        archive=st.session_state.get('saved_pregame_boards',{})
+        identities={(r.get('league','eng.1'),str(r['fixture'])) for r in rows}
+        if len(identities)==1:
+            packet=archive.get(next(iter(identities)))
+            if packet:
+                st.download_button('Save pregame projections for live viewing',
+                                   json.dumps(dict(version=1,rows=packet['rows']),allow_nan=False),
+                                   file_name='soccer-pregame-projections.json',mime='application/json',
+                                   key=key+'pregame_live_export')
+        st.caption('Pregame boards opened here are retained in this session for live viewing. Save the projections JSON to restore after closing the app or refreshing.')
         st.download_button('Save full match comparison CSV',
                            pd.DataFrame([dict(r, **(export_context or {})) for r in tracking]).to_csv(index=False).encode('utf-8-sig'),
                            file_name='soccer-pregame-comparison.csv',mime='text/csv',key=key+'comparison_export')
@@ -312,6 +324,11 @@ def render_extra(code,style_board,show_odds):
         st.subheader('Live matches')
         st.caption(' · '.join(f"{g['home'].get('displayName','Home')} vs {g['away'].get('displayName','Away')}" for g in live))
         render_match_observations(code,live,schedule.get('asOf'))
+        with st.expander('View saved pregame projections'):
+            game_id=st.selectbox('Live match', [g['id'] for g in live],
+                format_func=lambda gid:next(g['home'].get('displayName','Home')+' vs '+g['away'].get('displayName','Away') for g in live if g['id']==gid),
+                key='extra_live_pregame')
+            render_saved_board(next(g for g in live if g['id']==game_id),style_board)
     if context:render_checks(code,context,schedule['games'])
     with st.expander('Basic model details and limits'):
         if context:
