@@ -57,4 +57,19 @@ class AutomaticArchiveTests(unittest.TestCase):
                 verify=verify,basic=lambda *a:saved_rows())
         self.assertFalse(packet['boards'])
 
+
+    def test_fresh_app_session_opens_automatic_board_without_upload(self):
+        from streamlit.testing.v1 import AppTest
+        from pathlib import Path
+        document={'version':1,'updatedAt':NOW.isoformat(),'boards':[
+            {'rows':saved_rows(),'savedAt':NOW.isoformat(),'origin':'Automatic'}]}
+        packet={'games':[live_game()],'failures':0,'asOf':NOW.isoformat()}
+        with patch('daily_fixtures_ui.load_daily',return_value=packet),patch('shared_archive.load_shared_archive',return_value=document):
+            app=AppTest.from_file(str(Path(__file__).parent/'app.py'),default_timeout=20).run()
+            next(b for b in app.button if b.label=='View pregame projections').click().run()
+            self.assertFalse(app.exception,app.exception)
+            frame=next(d.value for d in app.dataframe if 'Final Anytime' in d.value)
+            self.assertEqual(frame['Final Anytime'].tolist(),[30.,30.])
+            self.assertTrue(any('Automatically saved before kickoff' in c.value for c in app.caption))
+
 if __name__=='__main__':unittest.main()
