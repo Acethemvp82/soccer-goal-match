@@ -30,8 +30,11 @@ if getattr(_extra_leagues, 'BUILD_ID', None) != 'maintenance-2026-12-26':
 import rankings as _rankings
 if getattr(_rankings, 'BUILD_ID', None) != 'compact-board-1':
     importlib.reload(_rankings)
+import pregame_archive as _pregame_archive
+if getattr(_pregame_archive, 'BUILD_ID', None) != 'automatic-pregame-1':
+    importlib.reload(_pregame_archive)
 import league_board as _league_board
-if getattr(_league_board, 'BUILD_ID', None) != 'live-pregame-1':
+if getattr(_league_board, 'BUILD_ID', None) != 'automatic-pregame-1':
     importlib.reload(_league_board)
     _league_board.load_schedule.clear()
     _league_board.load_context.clear()

@@ -1,0 +1,51 @@
+name: Automatic soccer pregame archive
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pregame-archive.yml'
+      - 'auto_archive.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: soccer-pregame-archive
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install model dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check archive logic
+        run: python -m unittest test_auto_archive test_pregame_archive
+      - name: Load persistent archive
+        run: |
+          git fetch origin soccer-pregame-data
+          mkdir -p data
+          git show origin/soccer-pregame-data:pregame-archive.json > data/pregame-archive.json
+      - name: Capture upcoming match boards
+        run: python auto_archive.py
+      - name: Publish archive without redeploying the app
+        run: |
+          git worktree add --detach /tmp/soccer-pregame-data origin/soccer-pregame-data
+          cp data/pregame-archive.json /tmp/soccer-pregame-data/pregame-archive.json
+          cd /tmp/soccer-pregame-data
+          git add pregame-archive.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='Soccer pregame archive' -c user.email='soccer-archive@users.noreply.github.com' commit -m 'Save pregame soccer projections'
+          git push origin HEAD:soccer-pregame-data

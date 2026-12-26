@@ -29,6 +29,9 @@ class ArchiveTests(unittest.TestCase):
     def setUp(self):
         import streamlit as st
         st.cache_data.clear()
+        stub=patch('shared_archive.load_shared_archive',return_value={'version':1,'boards':[]})
+        stub.start()
+        self.addCleanup(stub.stop)
 
     def test_capture_is_copy_and_cannot_be_overwritten_after_kickoff(self):
         archive={};rows=saved_rows()

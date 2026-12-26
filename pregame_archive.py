@@ -1,4 +1,5 @@
 """Frozen, session-scoped pregame projections with portable JSON/CSV restoration."""
+BUILD_ID = 'automatic-pregame-1'
 from copy import deepcopy
 from datetime import datetime, timezone, timedelta
 import json
@@ -136,8 +137,21 @@ def render_saved_board(game,style_board):
             except (ValueError,TypeError,KeyError,UnicodeError):
                 st.warning('Unable to restore: use this match’s pregame projections JSON or board CSV, captured before kickoff.')
     packet=match_snapshot(archive,game)
+    try:
+        from shared_archive import load_shared_archive, lookup_shared
+        shared=load_shared_archive()
+        auto=lookup_shared(game,shared,now)
+        if auto and (not packet or parse_time(auto['savedAt'])>parse_time(packet['savedAt'])):
+            packet=auto
+        updated=shared.get('updatedAt')
+        if updated:
+            st.caption('Automatic saver last completed '+parse_time(updated).astimezone(__import__('zoneinfo').ZoneInfo('America/New_York')).strftime('%b %d · %I:%M %p ET')+'. Scheduled about every 15 minutes; provider coverage and scheduler delays can leave gaps.')
+        else:
+            st.caption('Automatic saver is waiting for its first completed run.')
+    except Exception:
+        st.caption('Automatic archive could not be checked right now. Showing any board retained in this session or restored from a file.')
     if not packet:
-        st.info('No saved pregame board for this match. Open its scorer board before kickoff to capture it automatically, or restore a saved pregame projections JSON or board CSV. Games already underway cannot be recreated as pregame forecasts.')
+        st.info('No saved pregame board for this match. The background saver may not have captured it before kickoff, or its player feed may lack coverage. It cannot reconstruct a pregame forecast after the game starts. A previously exported board can still be restored below.')
         return
     show_all=st.checkbox('Show all saved players',key='live_pregame_all')
     rows=shortlist(packet['rows'],show_all)
